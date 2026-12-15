@@ -1,9 +1,13 @@
 // Compile-only placeholders. The game supplies the real Unity physics code.
 namespace UnityEngine
 {
+    public enum RigidbodyConstraints { None = 0, FreezeAll = 126 }
     public class Collider : Component { }
     public class Rigidbody : Component
     {
+        public RigidbodyConstraints constraints { get { return 0; } set { } }
+        public Vector3 velocity { get { return new Vector3(); } set { } }
+        public Vector3 angularVelocity { get { return new Vector3(); } set { } }
         public int solverIterations { get { return 0; } set { } }
         public int solverVelocityIterations { get { return 0; } set { } }
     }

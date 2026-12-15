@@ -5,6 +5,7 @@ namespace UnityEngine
     {
         public static void Destroy(Object obj) { }
         public static void DontDestroyOnLoad(Object target) { }
+        public static Object[] FindObjectsOfType(System.Type type) { return null; }
         public static bool operator ==(Object x, Object y) { return false; }
         public static bool operator !=(Object x, Object y) { return false; }
         public override bool Equals(object other) { return false; }
@@ -26,7 +27,14 @@ namespace UnityEngine
         public Component GetComponentInParent(System.Type t) { return null; }
     }
     public enum PrimitiveType { Sphere = 0, Capsule = 1, Cylinder = 2, Cube = 3, Plane = 4, Quad = 5 }
-    public struct Quaternion { public float x, y, z, w; }
+    public struct Quaternion
+    {
+        public float x, y, z, w;
+        public Quaternion(float x, float y, float z, float w) { this.x = x; this.y = y; this.z = z; this.w = w; }
+        public static Quaternion operator *(Quaternion a, Quaternion b) { return a; }
+        public static Quaternion Inverse(Quaternion rotation) { return rotation; }
+    }
+    public class Application { public static string persistentDataPath { get { return ""; } } }
     public class Texture : Object { }
     public class Texture2D : Texture
     {
@@ -45,6 +53,7 @@ namespace UnityEngine
         public Quaternion rotation { get { return new Quaternion(); } set { } }
         public Vector3 localScale { get { return new Vector3(); } set { } }
         public Vector3 InverseTransformPoint(Vector3 position) { return position; }
+        public Vector3 TransformPoint(Vector3 position) { return position; }
     }
     public class Behaviour : Component { }
     public class MonoBehaviour : Behaviour { }

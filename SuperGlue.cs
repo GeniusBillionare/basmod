@@ -9,13 +9,15 @@ namespace SuperGlueNomad
 {
     public class GlueSettings : ThunderScript
     {
-        public static ModOptionInt[] Values = { new ModOptionInt("1 (Light)", 1), new ModOptionInt("2", 2), new ModOptionInt("3", 3), new ModOptionInt("4 (Default)", 4), new ModOptionInt("5 (Max)", 5) };
         public static ModOptionInt[] orbValues = { new ModOptionInt("10", 10), new ModOptionInt("20", 20), new ModOptionInt("30", 30), new ModOptionInt("40 (Default)", 40), new ModOptionInt("60", 60) };
         public static ModOptionFloat[] speedValues = { new ModOptionFloat("0.5x", 0.5f), new ModOptionFloat("1x", 1f), new ModOptionFloat("1.5x (Default)", 1.5f), new ModOptionFloat("2x", 2f), new ModOptionFloat("3x", 3f) };
         public static ModOptionFloat[] sizeValues = { new ModOptionFloat("0.5x", 0.5f), new ModOptionFloat("0.75x", 0.75f), new ModOptionFloat("1x (Default)", 1f), new ModOptionFloat("1.5x", 1.5f), new ModOptionFloat("2x", 2f) };
         public static ModOptionInt[] burstValues = { new ModOptionInt("Off", 0), new ModOptionInt("9", 9), new ModOptionInt("18 (Default)", 18), new ModOptionInt("30", 30) };
+        public static ModOptionBool[] persistValues = { new ModOptionBool("Off", false), new ModOptionBool("On", true) };
         public static ModOptionBool[] flipValues = { new ModOptionBool("Normal", false), new ModOptionBool("Flipped", true) };
 
+        [ModOption("Persistent Glue", "Keeps glue on items in the Home after level changes and restarts, as long as the game keeps the item there.", "persistValues", defaultValueIndex = 1)]
+        public static bool persist = true;
         [ModOption("Wrist Orbs", "How many orbs circle your wrist.", "orbValues", defaultValueIndex = 3)]
         public static int orbs = 40;
         [ModOption("Orb Speed", "How fast the orbs spin.", "speedValues", defaultValueIndex = 2)]
@@ -30,6 +32,7 @@ namespace SuperGlueNomad
 
     public static class Cfg
     {
+        public static bool Persist { get { try { return GlueSettings.persist; } catch { return true; } } }
         public static int Orbs { get { try { return Math.Max(0, Math.Min(60, GlueSettings.orbs)); } catch { return 40; } } }
         public static float Speed { get { try { return GlueSettings.speed; } catch { return 1.5f; } } }
         public static float Size { get { try { return GlueSettings.size; } catch { return 1f; } } }
@@ -71,8 +74,24 @@ namespace SuperGlueNomad
         public Rigidbody b;
         public bool world;      // glued to the map, so there is no second body
         public bool ball;
+        public string id;
+        public string level;
+        public Vector3 worldPos;
+        public Quaternion worldRot;
+        public Vector3 relPos;
+        public Quaternion relRot;
         public Vector3 anchor;
         public Vector3 connectedAnchor;
+    }
+
+    public class Saved
+    {
+        public string id;
+        public string level;
+        public Vector3 pos;
+        public Quaternion rot;
+        public Vector3 point;
+        public bool ball;
     }
 
     public class Puff
@@ -100,6 +119,12 @@ namespace SuperGlueNomad
         public const int Unglue = 2;
         private const int DotMax = 60;
         private static Material[] mats;
+        private readonly List<Saved> saved = new List<Saved>();
+        private readonly HashSet<Rigidbody> heldNow = new HashSet<Rigidbody>();
+        private bool fileLoaded;
+        private Type itemType;
+        private Type levelType;
+        private float nextRestore;
         private readonly List<Puff> puffs = new List<Puff>();
         private readonly System.Random rng = new System.Random();
 
@@ -126,6 +151,8 @@ namespace SuperGlueNomad
             {
                 Clean();
                 UpdatePuffs();
+                if (!fileLoaded) LoadFile();
+                Restore();
 
                 if (playerType == null) playerType = FindType("ThunderRoad.Player");
                 if (controlType == null) controlType = FindType("ThunderRoad.PlayerControl");
@@ -135,6 +162,7 @@ namespace SuperGlueNomad
                 object creature = player == null ? null : Read(player, "creature");
                 if (creature == null) return;
 
+                heldNow.Clear();
                 hands[0].dir = Cfg.Flip ? 1f : -1f;
                 hands[1].dir = Cfg.Flip ? -1f : 1f;
                 UpdateHand(Read(creature, "handLeft") as Component, hands[0], SpellSuperGlue.equipped[0]);
@@ -149,6 +177,12 @@ namespace SuperGlueNomad
 
         private void UpdateHand(Component hand, HandState state, bool hasSpell)
         {
+            if (hand != null)
+            {
+                Component hc = Read(hand, "grabbedHandle") as Component;
+                Rigidbody hb = hc == null ? null : hc.GetComponentInParent(typeof(Rigidbody)) as Rigidbody;
+                if (hb != null) heldNow.Add(hb);
+            }
             if (hand == null || !hasSpell)
             {
                 state.wasPressed = false;
@@ -216,8 +250,25 @@ namespace SuperGlueNomad
             made.ball = mode == Weak;
             made.anchor = body.transform.InverseTransformPoint(point);
             made.connectedAnchor = other == null ? point : other.transform.InverseTransformPoint(point);
+            made.id = ItemId(body);
+            made.level = LevelId();
+            made.worldPos = body.transform.position;
+            made.worldRot = body.transform.rotation;
+            if (other != null)
+            {
+                made.relPos = other.transform.InverseTransformPoint(body.transform.position);
+                made.relRot = Quaternion.Inverse(other.transform.rotation) * body.transform.rotation;
+            }
             Attach(made);
             bonds.Add(made);
+            if (made.world && Cfg.Persist && made.id != null && IsHome(made.level))
+            {
+                Saved rec = new Saved();
+                rec.id = made.id; rec.level = made.level; rec.pos = made.worldPos; rec.rot = made.worldRot;
+                rec.point = point; rec.ball = made.ball;
+                saved.Add(rec);
+                SaveFile();
+            }
             Burst(point);
         }
 
@@ -240,7 +291,7 @@ namespace SuperGlueNomad
             joint.breakForce = float.PositiveInfinity;
             joint.breakTorque = float.PositiveInfinity;
             joint.projectionMode = JointProjectionMode.PositionAndRotation;
-            int level = Cfg.;
+            int level = 5; // always max
             joint.projectionDistance = 0.02f / level;
             joint.projectionAngle = 2f / level;
             bond.a.solverIterations = 8 + level * 12;
@@ -258,6 +309,7 @@ namespace SuperGlueNomad
             for (int i = bonds.Count - 1; i >= 0; i--)
             {
                 if (bonds[i].a != body && bonds[i].b != body) continue;
+                Forget(bonds[i]);
                 if (bonds[i].joint != null) Object.Destroy(bonds[i].joint);
                 bonds.RemoveAt(i);
             }
@@ -274,10 +326,157 @@ namespace SuperGlueNomad
                 if (alive)
                 {
                     if (bond.joint == null) Attach(bond);
+                    Enforce(bond);
                     continue;
                 }
                 if (bond.joint != null) Object.Destroy(bond.joint);
                 bonds.RemoveAt(i);
+            }
+        }
+
+        // Stiff glue cannot separate: world glue is frozen in place and any drift is snapped back
+        private void Enforce(Bond bond)
+        {
+            if (bond.ball) return;
+            bool held = heldNow.Contains(bond.a) || (bond.b != null && heldNow.Contains(bond.b));
+            if (held)
+            {
+                if (bond.world) bond.a.constraints = RigidbodyConstraints.None;
+                return;
+            }
+            Vector3 pos;
+            Quaternion rot;
+            if (bond.world)
+            {
+                pos = bond.worldPos;
+                rot = bond.worldRot;
+                bond.a.constraints = RigidbodyConstraints.FreezeAll;
+            }
+            else
+            {
+                pos = bond.b.transform.TransformPoint(bond.relPos);
+                rot = bond.b.transform.rotation * bond.relRot;
+            }
+            Vector3 p = bond.a.transform.position;
+            float dx = p.x - pos.x, dy = p.y - pos.y, dz = p.z - pos.z;
+            if (dx * dx + dy * dy + dz * dz > 0.0016f)
+            {
+                bond.a.transform.position = pos;
+                bond.a.transform.rotation = rot;
+                bond.a.velocity = new Vector3(0f, 0f, 0f);
+                bond.a.angularVelocity = new Vector3(0f, 0f, 0f);
+            }
+        }
+
+        private void Forget(Bond bond)
+        {
+            if (bond.a != null && bond.world) bond.a.constraints = RigidbodyConstraints.None;
+            if (!bond.world || bond.id == null) return;
+            for (int i = saved.Count - 1; i >= 0; i--)
+            {
+                Saved r = saved[i];
+                float dx = r.pos.x - bond.worldPos.x, dy = r.pos.y - bond.worldPos.y, dz = r.pos.z - bond.worldPos.z;
+                if (r.id == bond.id && r.level == bond.level && dx * dx + dy * dy + dz * dz < 0.01f) saved.RemoveAt(i);
+            }
+            SaveFile();
+        }
+
+        private string ItemId(Rigidbody body)
+        {
+            if (itemType == null) itemType = FindType("ThunderRoad.Item");
+            if (itemType == null) return null;
+            Component item = body.gameObject.GetComponent(itemType);
+            object data = item == null ? null : Read(item, "data");
+            object id = data == null ? null : Read(data, "id");
+            return id == null ? null : id.ToString();
+        }
+
+        // Other levels clear their items, so only the Home is saved
+        private static bool IsHome(string level)
+        {
+            return level != null && level.ToLowerInvariant().Contains("home");
+        }
+
+        private string LevelId()
+        {
+            if (levelType == null) levelType = FindType("ThunderRoad.Level");
+            if (levelType == null) return null;
+            object data = Read(ReadStatic(levelType, "current"), "data");
+            object id = data == null ? null : Read(data, "id");
+            return id == null ? null : id.ToString();
+        }
+
+        private static string Path_() { return Application.persistentDataPath + "/SuperGlueSaved.txt"; }
+        private static string F(float v) { return v.ToString("R", System.Globalization.CultureInfo.InvariantCulture); }
+        private static float P(string v) { return float.Parse(v, System.Globalization.CultureInfo.InvariantCulture); }
+
+        private void SaveFile()
+        {
+            try
+            {
+                List<string> lines = new List<string>();
+                foreach (Saved r in saved)
+                    lines.Add(string.Join("|", new string[] { r.id, r.level, F(r.pos.x), F(r.pos.y), F(r.pos.z), F(r.rot.x), F(r.rot.y), F(r.rot.z), F(r.rot.w), F(r.point.x), F(r.point.y), F(r.point.z), r.ball ? "1" : "0" }));
+                System.IO.File.WriteAllLines(Path_(), lines.ToArray());
+            }
+            catch (Exception e) { Debug.Log("[SuperGlue] save failed " + e.Message); }
+        }
+
+        private void LoadFile()
+        {
+            fileLoaded = true;
+            try
+            {
+                if (!System.IO.File.Exists(Path_())) return;
+                foreach (string line in System.IO.File.ReadAllLines(Path_()))
+                {
+                    string[] t = line.Split('|');
+                    if (t.Length < 13) continue;
+                    Saved r = new Saved();
+                    r.id = t[0]; r.level = t[1];
+                    r.pos = new Vector3(P(t[2]), P(t[3]), P(t[4]));
+                    r.rot = new Quaternion(P(t[5]), P(t[6]), P(t[7]), P(t[8]));
+                    r.point = new Vector3(P(t[9]), P(t[10]), P(t[11]));
+                    r.ball = t[12] == "1";
+                    saved.Add(r);
+                }
+            }
+            catch (Exception e) { Debug.Log("[SuperGlue] load failed " + e.Message); }
+        }
+
+        // Re-glue saved items once the game has put them back in the level
+        private void Restore()
+        {
+            if (!Cfg.Persist || saved.Count == 0 || Time.time < nextRestore) return;
+            nextRestore = Time.time + 2f;
+            if (itemType == null) itemType = FindType("ThunderRoad.Item");
+            string level = LevelId();
+            if (!IsHome(level) || itemType == null) return;
+            foreach (UnityEngine.Object found in UnityEngine.Object.FindObjectsOfType(itemType))
+            {
+                Component item = (Component)found;
+                Rigidbody body = item.gameObject.GetComponent(typeof(Rigidbody)) as Rigidbody;
+                if (body == null || !body.gameObject.activeInHierarchy) continue;
+                bool already = false;
+                foreach (Bond b in bonds) if (b.a == body) already = true;
+                if (already) continue;
+                string id = ItemId(body);
+                Vector3 p = body.transform.position;
+                foreach (Saved r in saved)
+                {
+                    float dx = p.x - r.pos.x, dy = p.y - r.pos.y, dz = p.z - r.pos.z;
+                    if (r.id != id || r.level != level || dx * dx + dy * dy + dz * dz > 0.25f) continue;
+                    body.transform.position = r.pos;
+                    body.transform.rotation = r.rot;
+                    Bond made = new Bond();
+                    made.a = body; made.b = null; made.world = true; made.ball = r.ball;
+                    made.id = id; made.level = level; made.worldPos = r.pos; made.worldRot = r.rot;
+                    made.anchor = body.transform.InverseTransformPoint(r.point);
+                    made.connectedAnchor = r.point;
+                    Attach(made);
+                    bonds.Add(made);
+                    break;
+                }
             }
         }
 
