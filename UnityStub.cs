@@ -16,6 +16,7 @@ namespace UnityEngine
         public GameObject(string name) { }
         public Component AddComponent(System.Type componentType) { return null; }
         public Component GetComponent(System.Type type) { return null; }
+        public Component[] GetComponents(System.Type type) { return null; }
         public void SetActive(bool value) { }
         public static GameObject CreatePrimitive(PrimitiveType type) { return null; }
         public bool activeInHierarchy { get { return false; } }
@@ -26,6 +27,7 @@ namespace UnityEngine
         public GameObject gameObject { get { return null; } }
         public Transform transform { get { return null; } }
         public Component GetComponentInParent(System.Type t) { return null; }
+        public Component[] GetComponentsInChildren(System.Type t) { return null; }
     }
     public enum PrimitiveType { Sphere = 0, Capsule = 1, Cylinder = 2, Cube = 3, Plane = 4, Quad = 5 }
     public struct Quaternion
@@ -55,6 +57,10 @@ namespace UnityEngine
         public Vector3 localScale { get { return new Vector3(); } set { } }
         public Vector3 InverseTransformPoint(Vector3 position) { return position; }
         public Vector3 TransformPoint(Vector3 position) { return position; }
+    }
+    public struct Bounds
+    {
+        public Vector3 center { get { return new Vector3(); } }
     }
     public class Behaviour : Component { }
     public class MonoBehaviour : Behaviour { }

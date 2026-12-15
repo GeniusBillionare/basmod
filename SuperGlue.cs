@@ -13,6 +13,10 @@ namespace SuperGlueNomad
         public static ModOptionFloat[] speedValues = { new ModOptionFloat("0.5x", 0.5f), new ModOptionFloat("1x", 1f), new ModOptionFloat("1.5x (Default)", 1.5f), new ModOptionFloat("2x", 2f), new ModOptionFloat("3x", 3f) };
         public static ModOptionFloat[] sizeValues = { new ModOptionFloat("0.5x", 0.5f), new ModOptionFloat("0.75x", 0.75f), new ModOptionFloat("1x (Default)", 1f), new ModOptionFloat("1.5x", 1.5f), new ModOptionFloat("2x", 2f) };
         public static ModOptionInt[] burstValues = { new ModOptionInt("Off", 0), new ModOptionInt("9", 9), new ModOptionInt("18 (Default)", 18), new ModOptionInt("30", 30) };
+        public static ModOptionFloat[] lifetimeValues = { new ModOptionFloat("Permanent", 0f), new ModOptionFloat("1 minute", 60f), new ModOptionFloat("5 minutes", 300f), new ModOptionFloat("10 minutes", 600f), new ModOptionFloat("15 minutes", 900f), new ModOptionFloat("30 minutes", 1800f), new ModOptionFloat("1 hour", 3600f), new ModOptionFloat("2 hours", 7200f) };
+        public static ModOptionBool[] onOffValues = { new ModOptionBool("Off", false), new ModOptionBool("On", true) };
+        public static ModOptionFloat[] hapticValues = { new ModOptionFloat("Off", 0f), new ModOptionFloat("Light", 0.4f), new ModOptionFloat("Normal", 0.8f), new ModOptionFloat("Strong", 1f) };
+        public static ModOptionFloat[] heightValues = { new ModOptionFloat("At hand", 0.02f), new ModOptionFloat("Close", 0.035f), new ModOptionFloat("Default", 0.05f), new ModOptionFloat("Further", 0.07f), new ModOptionFloat("Far", 0.09f), new ModOptionFloat("Farthest", 0.12f) };
         public static ModOptionBool[] flipValues = { new ModOptionBool("Normal", false), new ModOptionBool("Flipped", true) };
 
         [ModOption("Wrist Orbs", "How many orbs circle your wrist.", "orbValues", defaultValueIndex = 3)]
@@ -25,6 +29,16 @@ namespace SuperGlueNomad
         public static int burst = 18;
         [ModOption("Spin Direction", "Flip which way the ring spins.", "flipValues")]
         public static bool flip = false;
+        [ModOption("Glue Lifetime", "How long glue lasts before it dissolves.", "lifetimeValues", defaultValueIndex = 0)]
+        public static float lifetime = 0f;
+        [ModOption("Glued Items Never Despawn", "Stops the game from despawning anything that is glued.", "onOffValues", defaultValueIndex = 1)]
+        public static bool noDespawn = true;
+        [ModOption("Glue Live NPCs", "Knocks a standing NPC off balance when you glue it, so the glue can hold.", "onOffValues", defaultValueIndex = 1)]
+        public static bool liveNpc = true;
+        [ModOption("Haptics", "Vibration in your spell hand when glue lands.", "hapticValues", defaultValueIndex = 2)]
+        public static float haptics = 0.8f;
+        [ModOption("Orb Height", "How far up the wrist the orbs sit.", "heightValues", defaultValueIndex = 2)]
+        public static float height = 0.05f;
     }
 
     public static class Cfg
@@ -35,6 +49,11 @@ namespace SuperGlueNomad
         public static float Size { get { try { return GlueSettings.size; } catch { return 1f; } } }
         public static int Burst { get { try { return Math.Max(0, GlueSettings.burst); } catch { return 18; } } }
         public static bool Flip { get { try { return GlueSettings.flip; } catch { return false; } } }
+        public static float Lifetime { get { try { return GlueSettings.lifetime; } catch { return 0f; } } }
+        public static bool NoDespawn { get { try { return GlueSettings.noDespawn; } catch { return true; } } }
+        public static bool LiveNpc { get { try { return GlueSettings.liveNpc; } catch { return true; } } }
+        public static float Haptics { get { try { return GlueSettings.haptics; } catch { return 0.8f; } } }
+        public static float RingHeight { get { try { return GlueSettings.height; } catch { return 0.05f; } } }
     }
 
     public class SpellSuperGlue : SpellCastCharge
@@ -71,6 +90,7 @@ namespace SuperGlueNomad
         public Rigidbody b;
         public bool world;      // glued to the map, so there is no second body
         public bool ball;
+        public float born;
         public string id;
         public string level;
         public Vector3 worldPos;
@@ -119,6 +139,11 @@ namespace SuperGlueNomad
         private readonly List<Saved> saved = new List<Saved>();
         private readonly HashSet<Rigidbody> heldNow = new HashSet<Rigidbody>();
         private bool fileLoaded;
+        private Component glueHand;
+        private float nextProtect;
+        private Type guardType;
+        private readonly List<FieldInfo> guardFlags = new List<FieldInfo>();
+        private FieldInfo guardTouch;
         private Type itemType;
         private Type levelType;
         private float nextRestore;
@@ -150,6 +175,7 @@ namespace SuperGlueNomad
                 UpdatePuffs();
                 if (!fileLoaded) LoadFile();
                 Restore();
+                Protect();
 
                 if (playerType == null) playerType = FindType("ThunderRoad.Player");
                 if (controlType == null) controlType = FindType("ThunderRoad.PlayerControl");
@@ -202,7 +228,7 @@ namespace SuperGlueNomad
 
             // Quick tap with an empty hand changes the mode
             if (!pressed && state.wasPressed && state.startedEmpty && empty && Time.time - state.pressedAt < 0.3f)
-                mode = (mode + 1) % 3;
+                { mode = (mode + 1) % 3; Haptic(hand, Cfg.Haptics * 0.5f); }
 
             state.wasPressed = pressed;
             if (!pressed || empty) return;
@@ -217,6 +243,9 @@ namespace SuperGlueNomad
                 return;
             }
 
+            glueHand = hand;
+            TrySelfGlue(body);
+
             GlueContact contact = body.gameObject.GetComponent(typeof(GlueContact)) as GlueContact;
             if (contact == null) contact = body.gameObject.AddComponent(typeof(GlueContact)) as GlueContact;
             contact.manager = this;
@@ -229,14 +258,6 @@ namespace SuperGlueNomad
             if (mode == Unglue || body == null || body == other) return;
             if (other != null && playerType != null && other.GetComponentInParent(playerType) != null) return;
 
-            // Stop an NPC's limbs from gluing to their own body
-            if (creatureType == null) creatureType = FindType("ThunderRoad.Creature");
-            if (other != null && creatureType != null)
-            {
-                Component own = body.GetComponentInParent(creatureType);
-                if (own != null && own == other.GetComponentInParent(creatureType)) return;
-            }
-
             foreach (Bond bond in bonds)
                 if ((bond.a == body && bond.b == other) || (bond.a == other && bond.b == body)) return;
 
@@ -247,6 +268,7 @@ namespace SuperGlueNomad
             made.ball = mode == Weak;
             made.anchor = body.transform.InverseTransformPoint(point);
             made.connectedAnchor = other == null ? point : other.transform.InverseTransformPoint(point);
+            made.born = Time.time;
             made.id = ItemId(body);
             made.level = LevelId();
             made.worldPos = body.transform.position;
@@ -267,6 +289,8 @@ namespace SuperGlueNomad
                 SaveFile();
             }
             Burst(point);
+            if (Cfg.LiveNpc) { Unstand(body); Unstand(other); }
+            Haptic(glueHand, Cfg.Haptics);
         }
 
         private static void Attach(Bond bond)
@@ -320,12 +344,14 @@ namespace SuperGlueNomad
                 Bond bond = bonds[i];
                 bool alive = bond.a != null && bond.a.gameObject.activeInHierarchy
                     && (bond.world || (bond.b != null && bond.b.gameObject.activeInHierarchy));
+                if (alive && Cfg.Lifetime > 0f && Time.time - bond.born > Cfg.Lifetime) alive = false;
                 if (alive)
                 {
                     if (bond.joint == null) Attach(bond);
                     Enforce(bond);
                     continue;
                 }
+                Forget(bond);
                 if (bond.joint != null) Object.Destroy(bond.joint);
                 bonds.RemoveAt(i);
             }
@@ -362,7 +388,9 @@ namespace SuperGlueNomad
 
         private void Forget(Bond bond)
         {
-            if (!bond.world || bond.id == null) return;
+            Unguard(bond.a, bond);
+            Unguard(bond.b, bond);
+            if (!Cfg.Persist || !bond.world || bond.id == null) return;
             for (int i = saved.Count - 1; i >= 0; i--)
             {
                 Saved r = saved[i];
@@ -471,6 +499,145 @@ namespace SuperGlueNomad
             }
         }
 
+        private void Haptic(Component hand, float amount)
+        {
+            if (hand == null || amount <= 0f) return;
+            try
+            {
+                MethodInfo tick = hand.GetType().GetMethod("HapticTick");
+                if (tick == null) return;
+                try { tick.Invoke(hand, new object[] { amount, Type.Missing }); }
+                catch { tick.Invoke(hand, new object[] { amount, false }); }
+            }
+            catch { }
+        }
+
+        // Knock a standing NPC off balance so its limbs follow the glue
+        private void Unstand(Rigidbody body)
+        {
+            try
+            {
+                if (body == null) return;
+                if (creatureType == null) creatureType = FindType("ThunderRoad.Creature");
+                if (creatureType == null) return;
+                Component creature = body.GetComponentInParent(creatureType);
+                if (creature == null || (playerType != null && body.GetComponentInParent(playerType) != null)) return;
+                object ragdoll = Read(creature, "ragdoll");
+                if (ragdoll == null) return;
+                foreach (MethodInfo m in ragdoll.GetType().GetMethods())
+                {
+                    if (m.Name != "SetState") continue;
+                    ParameterInfo[] ps = m.GetParameters();
+                    if (ps.Length == 0 || !ps[0].ParameterType.IsEnum) continue;
+                    object[] args = new object[ps.Length];
+                    args[0] = Enum.Parse(ps[0].ParameterType, "Destabilized");
+                    for (int i = 1; i < ps.Length; i++)
+                        args[i] = ps[i].IsOptional ? Type.Missing : (ps[i].ParameterType.IsValueType ? Activator.CreateInstance(ps[i].ParameterType) : null);
+                    m.Invoke(ragdoll, args);
+                    return;
+                }
+            }
+            catch (Exception e) { Debug.Log("[SuperGlue] unstand " + e.Message); }
+        }
+
+        // Limbs of one NPC rarely touch each other, so glue by closeness instead
+        private void TrySelfGlue(Rigidbody body)
+        {
+            if (mode == Unglue) return;
+            if (creatureType == null) creatureType = FindType("ThunderRoad.Creature");
+            if (creatureType == null) return;
+            Component owner = body.GetComponentInParent(creatureType);
+            if (owner == null || (playerType != null && body.GetComponentInParent(playerType) != null)) return;
+
+            Collider[] mine = CollidersOf(body);
+            foreach (Component c in owner.GetComponentsInChildren(typeof(Rigidbody)))
+            {
+                Rigidbody other = c as Rigidbody;
+                if (other == null || other == body || Linked(body, other)) continue;
+                Vector3 mid = new Vector3(0f, 0f, 0f);
+                float best = 1000f;
+                foreach (Collider a in mine)
+                    foreach (Collider b in CollidersOf(other))
+                    {
+                        Vector3 pa = a.ClosestPoint(b.bounds.center);
+                        Vector3 pb = b.ClosestPoint(pa);
+                        float dx = pa.x - pb.x, dy = pa.y - pb.y, dz = pa.z - pb.z;
+                        float d2 = dx * dx + dy * dy + dz * dz;
+                        if (d2 < best) { best = d2; mid = new Vector3((pa.x + pb.x) * 0.5f, (pa.y + pb.y) * 0.5f, (pa.z + pb.z) * 0.5f); }
+                    }
+                if (best < 0.0016f) Glue(body, other, mid);
+            }
+        }
+
+        private static Collider[] CollidersOf(Rigidbody body)
+        {
+            List<Collider> list = new List<Collider>();
+            foreach (Component c in body.GetComponentsInChildren(typeof(Collider)))
+            {
+                Collider col = c as Collider;
+                if (col != null && col.GetComponentInParent(typeof(Rigidbody)) == body) list.Add(col);
+            }
+            return list.ToArray();
+        }
+
+        // Ragdoll neighbours (hand and forearm) are already joined, so they do not count
+        private static bool Linked(Rigidbody a, Rigidbody b)
+        {
+            foreach (Component c in a.gameObject.GetComponents(typeof(Joint)))
+                if (((Joint)c).connectedBody == b) return true;
+            foreach (Component c in b.gameObject.GetComponents(typeof(Joint)))
+                if (((Joint)c).connectedBody == a) return true;
+            return false;
+        }
+
+        // Despawn protection: the game's Item has a disallowDespawn flag
+        private void Protect()
+        {
+            if (!Cfg.NoDespawn || Time.time < nextProtect) return;
+            nextProtect = Time.time + 2f;
+            foreach (Bond bond in bonds)
+            {
+                Guard(bond.a, true);
+                Guard(bond.b, true);
+            }
+        }
+
+        private void Unguard(Rigidbody body, Bond leaving)
+        {
+            if (body == null) return;
+            foreach (Bond b in bonds)
+                if (b != leaving && (b.a == body || b.b == body)) return;
+            Guard(body, false);
+        }
+
+        private void Guard(Rigidbody body, bool on)
+        {
+            try
+            {
+                if (body == null) return;
+                if (itemType == null) itemType = FindType("ThunderRoad.Item");
+                if (itemType == null) return;
+                Component item = body.gameObject.GetComponent(itemType);
+                if (item == null) return;
+                if (guardType != itemType)
+                {
+                    guardType = itemType;
+                    guardFlags.Clear();
+                    for (Type t = itemType; t != null; t = t.BaseType)
+                        foreach (FieldInfo f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                        {
+                            string n = f.Name.ToLowerInvariant();
+                            if (f.FieldType == typeof(bool) && n == "disallowdespawn")
+                                guardFlags.Add(f);
+                            if (f.FieldType == typeof(float) && n == "lastinteractiontime") guardTouch = f;
+                        }
+                }
+                foreach (FieldInfo f in guardFlags) f.SetValue(item, on);
+                if (on && guardTouch != null) guardTouch.SetValue(item, Time.time);
+            }
+            catch (Exception e) { Debug.Log("[SuperGlue] guard " + e.Message); }
+        }
+
         private void RemoveAll()
         {
             foreach (Bond bond in bonds)
@@ -512,7 +679,7 @@ namespace SuperGlueNomad
                 axis = Normalize(new Vector3(center.x - from.x, center.y - from.y, center.z - from.z));
             }
 
-            center = new Vector3(center.x - axis.x * 0.06f, center.y - axis.y * 0.06f, center.z - axis.z * 0.06f); // move from the palm back to the wrist
+            center = new Vector3(center.x - axis.x * Cfg.RingHeight, center.y - axis.y * Cfg.RingHeight, center.z - axis.z * Cfg.RingHeight); // move from the palm back to the wrist
             Vector3 helper = Math.Abs(axis.y) < 0.9f ? new Vector3(0f, 1f, 0f) : new Vector3(1f, 0f, 0f);
             Vector3 u = Normalize(Cross(axis, helper));
             Vector3 v = Cross(axis, u);
@@ -585,12 +752,10 @@ namespace SuperGlueNomad
                         float r2 = nx * nx + ny * ny;
                         if (r2 >= 1f) { tex.SetPixel(x, y, new Color(0f, 0f, 0f, 0f)); continue; }
                         float edge = (float)Math.Sqrt(r2);
-                        float core = (1f - edge) * (1f - edge) * 0.35f;
-                        float alpha = Math.Min(1f, (1f - edge) * 7f);
-                        tex.SetPixel(x, y, new Color(
-                            bases[k].r + (1f - bases[k].r) * core,
-                            bases[k].g + (1f - bases[k].g) * core,
-                            bases[k].b + (1f - bases[k].b) * core, alpha));
+                        float rim = Math.Max(0f, Math.Min(1f, (edge - 0.5f) / 0.45f));
+                        float shade = 1f - 0.5f * rim * rim;
+                        float alpha = Math.Min(1f, (1f - edge) * 12f);
+                        tex.SetPixel(x, y, new Color(bases[k].r * shade, bases[k].g * shade, bases[k].b * shade, alpha));
                     }
                 tex.Apply();
                 Material m = new Material(shader);

@@ -2,7 +2,11 @@
 namespace UnityEngine
 {
     public enum RigidbodyConstraints { None = 0, FreezeAll = 126 }
-    public class Collider : Component { }
+    public class Collider : Component
+    {
+        public Bounds bounds { get { return new Bounds(); } }
+        public Vector3 ClosestPoint(Vector3 position) { return position; }
+    }
     public class Rigidbody : Component
     {
         public RigidbodyConstraints constraints { get { return 0; } set { } }
