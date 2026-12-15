@@ -19,6 +19,7 @@ namespace UnityEngine
         public void SetActive(bool value) { }
         public static GameObject CreatePrimitive(PrimitiveType type) { return null; }
         public bool activeInHierarchy { get { return false; } }
+        public Transform transform { get { return null; } }
     }
     public class Component : Object
     {
