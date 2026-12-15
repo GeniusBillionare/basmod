@@ -7,6 +7,36 @@ using Object = UnityEngine.Object;
 
 namespace SuperGlueNomad
 {
+    public class GlueSettings : ThunderScript
+    {
+        public static ModOptionInt[] Values = { new ModOptionInt("1 (Light)", 1), new ModOptionInt("2", 2), new ModOptionInt("3", 3), new ModOptionInt("4 (Default)", 4), new ModOptionInt("5 (Max)", 5) };
+        public static ModOptionInt[] orbValues = { new ModOptionInt("10", 10), new ModOptionInt("20", 20), new ModOptionInt("30", 30), new ModOptionInt("40 (Default)", 40), new ModOptionInt("60", 60) };
+        public static ModOptionFloat[] speedValues = { new ModOptionFloat("0.5x", 0.5f), new ModOptionFloat("1x", 1f), new ModOptionFloat("1.5x (Default)", 1.5f), new ModOptionFloat("2x", 2f), new ModOptionFloat("3x", 3f) };
+        public static ModOptionFloat[] sizeValues = { new ModOptionFloat("0.5x", 0.5f), new ModOptionFloat("0.75x", 0.75f), new ModOptionFloat("1x (Default)", 1f), new ModOptionFloat("1.5x", 1.5f), new ModOptionFloat("2x", 2f) };
+        public static ModOptionInt[] burstValues = { new ModOptionInt("Off", 0), new ModOptionInt("9", 9), new ModOptionInt("18 (Default)", 18), new ModOptionInt("30", 30) };
+        public static ModOptionBool[] flipValues = { new ModOptionBool("Normal", false), new ModOptionBool("Flipped", true) };
+
+        [ModOption("Wrist Orbs", "How many orbs circle your wrist.", "orbValues", defaultValueIndex = 3)]
+        public static int orbs = 40;
+        [ModOption("Orb Speed", "How fast the orbs spin.", "speedValues", defaultValueIndex = 2)]
+        public static float speed = 1.5f;
+        [ModOption("Orb Size", "Size of the orbs.", "sizeValues", defaultValueIndex = 2)]
+        public static float size = 1f;
+        [ModOption("Glue Burst", "Droplets that spray out when glue lands.", "burstValues", defaultValueIndex = 2)]
+        public static int burst = 18;
+        [ModOption("Spin Direction", "Flip which way the ring spins.", "flipValues")]
+        public static bool flip = false;
+    }
+
+    public static class Cfg
+    {
+        public static int Orbs { get { try { return Math.Max(0, Math.Min(60, GlueSettings.orbs)); } catch { return 40; } } }
+        public static float Speed { get { try { return GlueSettings.speed; } catch { return 1.5f; } } }
+        public static float Size { get { try { return GlueSettings.size; } catch { return 1f; } } }
+        public static int Burst { get { try { return Math.Max(0, GlueSettings.burst); } catch { return 18; } } }
+        public static bool Flip { get { try { return GlueSettings.flip; } catch { return false; } } }
+    }
+
     public class SpellSuperGlue : SpellCastCharge
     {
         public static readonly bool[] equipped = new bool[2];
@@ -45,14 +75,22 @@ namespace SuperGlueNomad
         public Vector3 connectedAnchor;
     }
 
+    public class Puff
+    {
+        public GameObject obj;
+        public Vector3 vel;
+        public float size;
+        public float born;
+    }
+
     public class HandState
     {
         public bool wasPressed;
         public bool startedEmpty;
         public float pressedAt;
         public GameObject ring;
-        public Material material;
-        public LineRenderer[] dots;
+        public GameObject[] dots;
+        public float dir = 1f;
     }
 
     public class GlueManager : MonoBehaviour
@@ -60,7 +98,10 @@ namespace SuperGlueNomad
         public const int Strong = 0;
         public const int Weak = 1;
         public const int Unglue = 2;
-        private const int DotCount = 16;
+        private const int DotMax = 60;
+        private static Material[] mats;
+        private readonly List<Puff> puffs = new List<Puff>();
+        private readonly System.Random rng = new System.Random();
 
         private int mode = Strong;
         private readonly List<Bond> bonds = new List<Bond>();
@@ -84,6 +125,7 @@ namespace SuperGlueNomad
             try
             {
                 Clean();
+                UpdatePuffs();
 
                 if (playerType == null) playerType = FindType("ThunderRoad.Player");
                 if (controlType == null) controlType = FindType("ThunderRoad.PlayerControl");
@@ -93,6 +135,8 @@ namespace SuperGlueNomad
                 object creature = player == null ? null : Read(player, "creature");
                 if (creature == null) return;
 
+                hands[0].dir = Cfg.Flip ? 1f : -1f;
+                hands[1].dir = Cfg.Flip ? -1f : 1f;
                 UpdateHand(Read(creature, "handLeft") as Component, hands[0], SpellSuperGlue.equipped[0]);
                 UpdateHand(Read(creature, "handRight") as Component, hands[1], SpellSuperGlue.equipped[1]);
             }
@@ -174,6 +218,7 @@ namespace SuperGlueNomad
             made.connectedAnchor = other == null ? point : other.transform.InverseTransformPoint(point);
             Attach(made);
             bonds.Add(made);
+            Burst(point);
         }
 
         private static void Attach(Bond bond)
@@ -195,8 +240,16 @@ namespace SuperGlueNomad
             joint.breakForce = float.PositiveInfinity;
             joint.breakTorque = float.PositiveInfinity;
             joint.projectionMode = JointProjectionMode.PositionAndRotation;
-            joint.projectionDistance = 0.01f;
-            joint.projectionAngle = 2f;
+            int level = Cfg.;
+            joint.projectionDistance = 0.02f / level;
+            joint.projectionAngle = 2f / level;
+            bond.a.solverIterations = 8 + level * 12;
+            bond.a.solverVelocityIterations = 2 + level * 3;
+            if (bond.b != null)
+            {
+                bond.b.solverIterations = 8 + level * 12;
+                bond.b.solverVelocityIterations = 2 + level * 3;
+            }
             bond.joint = joint;
         }
 
@@ -249,32 +302,16 @@ namespace SuperGlueNomad
 
         private void DrawRing(Component hand, HandState state)
         {
-            if (state.ring == null)
+            if (!EnsureMaterials()) return;
+            if (state.dots == null || state.dots[0] == null)
             {
-                Shader shader = Shader.Find("Sprites/Default");
-                if (shader == null) shader = Shader.Find("UI/Default");
-                if (shader == null) return;
-                state.ring = new GameObject("SuperGlueRing");
-                Object.DontDestroyOnLoad(state.ring);
-                state.material = new Material(shader);
-                state.dots = new LineRenderer[DotCount];
-                for (int i = 0; i < DotCount; i++)
-                {
-                    GameObject dot = new GameObject("SuperGlueDot");
-                    Object.DontDestroyOnLoad(dot);
-                    LineRenderer line = dot.AddComponent(typeof(LineRenderer)) as LineRenderer;
-                    line.material = state.material;
-                    line.positionCount = 2;
-                    line.numCapVertices = 8; // rounded caps turn a tiny line into a circle
-                    state.dots[i] = line;
-                }
+                if (state.ring == null) { state.ring = new GameObject("SuperGlueRing"); Object.DontDestroyOnLoad(state.ring); }
+                state.dots = new GameObject[DotMax];
+                for (int i = 0; i < DotMax; i++) state.dots[i] = MakeQuad();
             }
 
+            Material look = mats[mode];
             ShowRing(state, true);
-            if (mode == Strong) state.material.color = new Color(0.1f, 0.4f, 1f, 1f);
-            else if (mode == Weak) state.material.color = new Color(0.1f, 1f, 0.2f, 1f);
-            else state.material.color = new Color(1f, 0.1f, 0.1f, 1f);
-            for (int i = 0; i < DotCount; i++) state.dots[i].material.color = state.material.color;
 
             Vector3 center = hand.transform.position;
             Vector3 axis = hand.transform.forward;
@@ -289,42 +326,143 @@ namespace SuperGlueNomad
             Vector3 u = Normalize(Cross(axis, helper));
             Vector3 v = Cross(axis, u);
 
-            for (int i = 0; i < DotCount; i++)
+            int count = Cfg.Orbs;
+            for (int i = 0; i < DotMax; i++)
             {
-                double angle = i * Math.PI * 2.0 / DotCount + Time.time * 2.0;
-                double wave = Time.time * 3.0 + i * 1.7;
-                float radius = 0.05f + (float)Math.Sin(wave) * 0.006f;
-                float lift = (float)Math.Cos(wave) * 0.008f;
+                if (i >= count)
+                {
+                    state.dots[i].SetActive(false);
+                    continue;
+                }
+                state.dots[i].SetActive(true);
+                int band = i % 2;
+                double angle = i * Math.PI * 2.0 / count * 2.0 + Time.time * 6.0 * Cfg.Speed * state.dir;
+                double wave = Time.time * 4.0 + i * 1.9;
+                float radius = 0.045f + band * 0.012f + (float)Math.Sin(wave) * 0.007f;
+                float lift = (float)Math.Cos(Time.time * 3.0 + i * 2.3) * 0.012f;
                 float c = (float)Math.Cos(angle) * radius;
-                float s = (float)Math.Sin(angle) * radius;
-                Vector3 p = new Vector3(
-                    center.x + u.x * c + v.x * s + axis.x * lift,
-                    center.y + u.y * c + v.y * s + axis.y * lift,
-                    center.z + u.z * c + v.z * s + axis.z * lift);
-                float size = i % 3 == 0 ? 0.008f : 0.0055f;
-                state.dots[i].startWidth = size;
-                state.dots[i].endWidth = size;
-                state.dots[i].SetPosition(0, p);
-                state.dots[i].SetPosition(1, new Vector3(p.x + axis.x * 0.0004f, p.y + axis.y * 0.0004f, p.z + axis.z * 0.0004f));
+                float sn = (float)Math.Sin(angle) * radius;
+                float size = (0.011f + (i % 4) * 0.0035f) * Cfg.Size;
+                Transform t = state.dots[i].transform;
+                t.position = new Vector3(
+                    center.x + u.x * c + v.x * sn + axis.x * lift,
+                    center.y + u.y * c + v.y * sn + axis.y * lift,
+                    center.z + u.z * c + v.z * sn + axis.z * lift);
+                t.localScale = new Vector3(size, size, size);
+                Face(t);
+                (state.dots[i].GetComponent(typeof(Renderer)) as Renderer).sharedMaterial = look;
             }
         }
 
         private static void ShowRing(HandState state, bool visible)
         {
             if (state.dots == null) return;
-            foreach (LineRenderer dot in state.dots)
-                if (dot != null) dot.gameObject.SetActive(visible);
+            foreach (GameObject dot in state.dots)
+                if (dot != null) dot.SetActive(visible);
+        }
+
+        private static GameObject MakeQuad()
+        {
+            GameObject quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Object.Destroy(quad.GetComponent(typeof(Collider)));
+            Object.DontDestroyOnLoad(quad);
+            return quad;
+        }
+
+        private static void Face(Transform t)
+        {
+            Camera cam = Camera.main;
+            if (cam != null) t.rotation = cam.transform.rotation;
+        }
+
+        // Glossy sphere textures, one per mode, with the highlight baked in
+        private static bool EnsureMaterials()
+        {
+            if (mats != null && mats[0] != null) return true;
+            Shader shader = Shader.Find("Sprites/Default");
+            if (shader == null) shader = Shader.Find("UI/Default");
+            if (shader == null) return false;
+            Color[] bases = { new Color(0.1f, 0.4f, 1f, 1f), new Color(0.1f, 1f, 0.2f, 1f), new Color(1f, 0.1f, 0.1f, 1f) };
+            mats = new Material[3];
+            for (int k = 0; k < 3; k++)
+            {
+                Texture2D tex = new Texture2D(64, 64);
+                for (int y = 0; y < 64; y++)
+                    for (int x = 0; x < 64; x++)
+                    {
+                        float nx = (x - 31.5f) / 32f, ny = (y - 31.5f) / 32f;
+                        float r2 = nx * nx + ny * ny;
+                        if (r2 >= 1f) { tex.SetPixel(x, y, new Color(0f, 0f, 0f, 0f)); continue; }
+                        float nz = (float)Math.Sqrt(1f - r2);
+                        float light = Math.Max(0f, -0.35f * nx + 0.45f * ny + 0.82f * nz);
+                        float spec = (float)Math.Pow(light, 24.0) * 0.9f;
+                        float shade = 0.3f + 0.7f * light;
+                        float alpha = Math.Min(1f, (1f - (float)Math.Sqrt(r2)) * 10f);
+                        tex.SetPixel(x, y, new Color(
+                            Math.Min(1f, bases[k].r * shade + spec),
+                            Math.Min(1f, bases[k].g * shade + spec),
+                            Math.Min(1f, bases[k].b * shade + spec), alpha));
+                    }
+                tex.Apply();
+                Material m = new Material(shader);
+                m.mainTexture = tex;
+                mats[k] = m;
+            }
+            return true;
+        }
+
+        // Droplets that spray out of the glue point and fade
+        private void Burst(Vector3 point)
+        {
+            if (!EnsureMaterials()) return;
+            for (int i = 0; i < Cfg.Burst; i++)
+            {
+                Vector3 dir = Normalize(new Vector3((float)rng.NextDouble() * 2f - 1f, (float)rng.NextDouble() * 2f - 1f, (float)rng.NextDouble() * 2f - 1f));
+                float speed = 0.25f + (float)rng.NextDouble() * 0.45f;
+                Puff puff = new Puff();
+                puff.obj = MakeQuad();
+                (puff.obj.GetComponent(typeof(Renderer)) as Renderer).sharedMaterial = mats[mode];
+                puff.obj.transform.position = point;
+                puff.vel = new Vector3(dir.x * speed, dir.y * speed, dir.z * speed);
+                puff.size = 0.012f + (float)rng.NextDouble() * 0.014f;
+                puff.born = Time.time;
+                puffs.Add(puff);
+            }
+        }
+
+        private void UpdatePuffs()
+        {
+            for (int i = puffs.Count - 1; i >= 0; i--)
+            {
+                Puff p = puffs[i];
+                float age = (Time.time - p.born) / 0.8f;
+                if (p.obj == null || age >= 1f)
+                {
+                    if (p.obj != null) Object.Destroy(p.obj);
+                    puffs.RemoveAt(i);
+                    continue;
+                }
+                Vector3 pos = p.obj.transform.position;
+                float dt = Time.deltaTime;
+                p.obj.transform.position = new Vector3(pos.x + p.vel.x * dt, pos.y + p.vel.y * dt, pos.z + p.vel.z * dt);
+                p.vel = new Vector3(p.vel.x * 0.94f, p.vel.y * 0.94f, p.vel.z * 0.94f);
+                float size = p.size * (1f - age);
+                p.obj.transform.localScale = new Vector3(size, size, size);
+                Face(p.obj.transform);
+            }
         }
 
         private void OnDestroy()
         {
             RemoveAll();
+            foreach (Puff p in puffs)
+                if (p.obj != null) Object.Destroy(p.obj);
             foreach (HandState state in hands)
             {
                 if (state.ring != null) Object.Destroy(state.ring);
                 if (state.dots == null) continue;
-                foreach (LineRenderer dot in state.dots)
-                    if (dot != null) Object.Destroy(dot.gameObject);
+                foreach (GameObject dot in state.dots)
+                    if (dot != null) Object.Destroy(dot);
             }
         }
 

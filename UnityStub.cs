@@ -16,6 +16,7 @@ namespace UnityEngine
         public Component AddComponent(System.Type componentType) { return null; }
         public Component GetComponent(System.Type type) { return null; }
         public void SetActive(bool value) { }
+        public static GameObject CreatePrimitive(PrimitiveType type) { return null; }
         public bool activeInHierarchy { get { return false; } }
     }
     public class Component : Object
@@ -24,10 +25,25 @@ namespace UnityEngine
         public Transform transform { get { return null; } }
         public Component GetComponentInParent(System.Type t) { return null; }
     }
+    public enum PrimitiveType { Sphere = 0, Capsule = 1, Cylinder = 2, Cube = 3, Plane = 4, Quad = 5 }
+    public struct Quaternion { public float x, y, z, w; }
+    public class Texture : Object { }
+    public class Texture2D : Texture
+    {
+        public Texture2D(int width, int height) { }
+        public void SetPixel(int x, int y, Color color) { }
+        public void Apply() { }
+    }
+    public class Camera : Behaviour
+    {
+        public static Camera main { get { return null; } }
+    }
     public class Transform : Component
     {
         public Vector3 position { get { return new Vector3(); } set { } }
         public Vector3 forward { get { return new Vector3(); } set { } }
+        public Quaternion rotation { get { return new Quaternion(); } set { } }
+        public Vector3 localScale { get { return new Vector3(); } set { } }
         public Vector3 InverseTransformPoint(Vector3 position) { return position; }
     }
     public class Behaviour : Component { }
@@ -52,10 +68,12 @@ namespace UnityEngine
     {
         public Material(Shader shader) { }
         public Color color { get { return new Color(); } set { } }
+        public Texture mainTexture { get { return null; } set { } }
     }
     public class Renderer : Component
     {
         public Material material { get { return null; } set { } }
+        public Material sharedMaterial { get { return null; } set { } }
     }
     public class LineRenderer : Renderer
     {
@@ -69,6 +87,7 @@ namespace UnityEngine
     public class Time
     {
         public static float time { get { return 0f; } }
+        public static float deltaTime { get { return 0f; } }
     }
     public class Debug
     {
