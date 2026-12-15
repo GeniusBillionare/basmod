@@ -13,11 +13,8 @@ namespace SuperGlueNomad
         public static ModOptionFloat[] speedValues = { new ModOptionFloat("0.5x", 0.5f), new ModOptionFloat("1x", 1f), new ModOptionFloat("1.5x (Default)", 1.5f), new ModOptionFloat("2x", 2f), new ModOptionFloat("3x", 3f) };
         public static ModOptionFloat[] sizeValues = { new ModOptionFloat("0.5x", 0.5f), new ModOptionFloat("0.75x", 0.75f), new ModOptionFloat("1x (Default)", 1f), new ModOptionFloat("1.5x", 1.5f), new ModOptionFloat("2x", 2f) };
         public static ModOptionInt[] burstValues = { new ModOptionInt("Off", 0), new ModOptionInt("9", 9), new ModOptionInt("18 (Default)", 18), new ModOptionInt("30", 30) };
-        public static ModOptionBool[] persistValues = { new ModOptionBool("Off", false), new ModOptionBool("On", true) };
         public static ModOptionBool[] flipValues = { new ModOptionBool("Normal", false), new ModOptionBool("Flipped", true) };
 
-        [ModOption("Persistent Glue", "Keeps glue on items in the Home after level changes and restarts, as long as the game keeps the item there.", "persistValues", defaultValueIndex = 1)]
-        public static bool persist = true;
         [ModOption("Wrist Orbs", "How many orbs circle your wrist.", "orbValues", defaultValueIndex = 3)]
         public static int orbs = 40;
         [ModOption("Orb Speed", "How fast the orbs spin.", "speedValues", defaultValueIndex = 2)]
@@ -32,7 +29,7 @@ namespace SuperGlueNomad
 
     public static class Cfg
     {
-        public static bool Persist { get { try { return GlueSettings.persist; } catch { return true; } } }
+        public static bool Persist { get { return false; } }
         public static int Orbs { get { try { return Math.Max(0, Math.Min(60, GlueSettings.orbs)); } catch { return 40; } } }
         public static float Speed { get { try { return GlueSettings.speed; } catch { return 1.5f; } } }
         public static float Size { get { try { return GlueSettings.size; } catch { return 1f; } } }
@@ -339,18 +336,13 @@ namespace SuperGlueNomad
         {
             if (bond.ball) return;
             bool held = heldNow.Contains(bond.a) || (bond.b != null && heldNow.Contains(bond.b));
-            if (held)
-            {
-                if (bond.world) bond.a.constraints = RigidbodyConstraints.None;
-                return;
-            }
+            if (held) return;
             Vector3 pos;
             Quaternion rot;
             if (bond.world)
             {
                 pos = bond.worldPos;
                 rot = bond.worldRot;
-                bond.a.constraints = RigidbodyConstraints.FreezeAll;
             }
             else
             {
@@ -370,7 +362,6 @@ namespace SuperGlueNomad
 
         private void Forget(Bond bond)
         {
-            if (bond.a != null && bond.world) bond.a.constraints = RigidbodyConstraints.None;
             if (!bond.world || bond.id == null) return;
             for (int i = saved.Count - 1; i >= 0; i--)
             {
@@ -521,6 +512,7 @@ namespace SuperGlueNomad
                 axis = Normalize(new Vector3(center.x - from.x, center.y - from.y, center.z - from.z));
             }
 
+            center = new Vector3(center.x - axis.x * 0.06f, center.y - axis.y * 0.06f, center.z - axis.z * 0.06f); // move from the palm back to the wrist
             Vector3 helper = Math.Abs(axis.y) < 0.9f ? new Vector3(0f, 1f, 0f) : new Vector3(1f, 0f, 0f);
             Vector3 u = Normalize(Cross(axis, helper));
             Vector3 v = Cross(axis, u);
@@ -537,11 +529,11 @@ namespace SuperGlueNomad
                 int band = i % 2;
                 double angle = i * Math.PI * 2.0 / count * 2.0 + Time.time * 6.0 * Cfg.Speed * state.dir;
                 double wave = Time.time * 4.0 + i * 1.9;
-                float radius = 0.045f + band * 0.012f + (float)Math.Sin(wave) * 0.007f;
-                float lift = (float)Math.Cos(Time.time * 3.0 + i * 2.3) * 0.012f;
+                float radius = 0.034f + band * 0.01f + (float)Math.Sin(wave) * 0.005f;
+                float lift = (float)Math.Cos(Time.time * 3.0 + i * 2.3) * 0.015f;
                 float c = (float)Math.Cos(angle) * radius;
                 float sn = (float)Math.Sin(angle) * radius;
-                float size = (0.011f + (i % 4) * 0.0035f) * Cfg.Size;
+                float size = (0.008f + (i % 4) * 0.0028f) * Cfg.Size;
                 Transform t = state.dots[i].transform;
                 t.position = new Vector3(
                     center.x + u.x * c + v.x * sn + axis.x * lift,
@@ -592,15 +584,13 @@ namespace SuperGlueNomad
                         float nx = (x - 31.5f) / 32f, ny = (y - 31.5f) / 32f;
                         float r2 = nx * nx + ny * ny;
                         if (r2 >= 1f) { tex.SetPixel(x, y, new Color(0f, 0f, 0f, 0f)); continue; }
-                        float nz = (float)Math.Sqrt(1f - r2);
-                        float light = Math.Max(0f, -0.35f * nx + 0.45f * ny + 0.82f * nz);
-                        float spec = (float)Math.Pow(light, 24.0) * 0.9f;
-                        float shade = 0.3f + 0.7f * light;
-                        float alpha = Math.Min(1f, (1f - (float)Math.Sqrt(r2)) * 10f);
+                        float edge = (float)Math.Sqrt(r2);
+                        float core = (1f - edge) * (1f - edge) * 0.35f;
+                        float alpha = Math.Min(1f, (1f - edge) * 7f);
                         tex.SetPixel(x, y, new Color(
-                            Math.Min(1f, bases[k].r * shade + spec),
-                            Math.Min(1f, bases[k].g * shade + spec),
-                            Math.Min(1f, bases[k].b * shade + spec), alpha));
+                            bases[k].r + (1f - bases[k].r) * core,
+                            bases[k].g + (1f - bases[k].g) * core,
+                            bases[k].b + (1f - bases[k].b) * core, alpha));
                     }
                 tex.Apply();
                 Material m = new Material(shader);
