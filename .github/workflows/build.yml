@@ -14,7 +14,7 @@ jobs:
           set -o pipefail
           {
             sudo apt-get update -qq && sudo apt-get install -y -qq mono-devel >/dev/null
-            mkdir -p /tmp/ref out/SuperGlue
+            mkdir -p /tmp/ref out/GrabFix
             refs=""
             for pair in UnityStub:UnityEngine.CoreModule PhysicsStub:UnityEngine.PhysicsModule ThunderRoadStub:ThunderRoad; do
               src=$(find . -name "${pair%:*}.cs" | head -1)
@@ -24,9 +24,9 @@ jobs:
               fi
             done
             for d in /tmp/extra $(find . -name '*.dll' -not -path './out/*'); do [ -f "$d" ] && refs="$refs -r:$d"; done
-            find . -name '*.cs' ! -name '*Stub.cs' -print0 | xargs -0 mcs -target:library -out:out/SuperGlue/SuperGlue.dll $refs || exit 1
-            find . -type f ! -name '*.cs' ! -path './.git*' ! -path './out/*' ! -name README.md ! -name log.txt ! -name mod.zip -exec cp --parents {} out/SuperGlue/ \;
-            (cd out && zip -qr ../mod.zip SuperGlue)
+            find . -name '*.cs' ! -name '*Stub.cs' -print0 | xargs -0 mcs -target:library -out:out/GrabFix/GrabFix.dll $refs || exit 1
+            find . -type f ! -name '*.cs' ! -path './.git*' ! -path './out/*' ! -name README.md ! -name log.txt ! -name mod.zip -exec cp --parents {} out/GrabFix/ \;
+            (cd out && zip -qr ../mod.zip GrabFix)
           } 2>&1 | tee log.txt
       - name: Publish
         if: always()
