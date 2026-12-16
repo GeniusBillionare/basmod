@@ -9,6 +9,7 @@ namespace UnityEngine
     }
     public class Rigidbody : Component
     {
+        public bool isKinematic { get { return false; } set { } }
         public RigidbodyConstraints constraints { get { return 0; } set { } }
         public Vector3 velocity { get { return new Vector3(); } set { } }
         public Vector3 angularVelocity { get { return new Vector3(); } set { } }
