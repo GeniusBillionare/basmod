@@ -1,0 +1,247 @@
+{
+  "$type": "ThunderRoad.ItemData, ThunderRoad",
+  "id": "CrystalSuperGlueT1",
+  "sensitiveContent": "None",
+  "sensitiveFilterBehaviour": "Discard",
+  "version": 4,
+  "groupPath": null,
+  "localizationId": "CrystalSuperGlueT1",
+  "displayName": "Super Glue Crystal Core",
+  "description": "A crystal core that unlocks the Super Glue tree.",
+  "author": "Personal",
+  "valueType": "Gold",
+  "value": 0,
+  "rewardValue": 0,
+  "tier": 1,
+  "flags": "None",
+  "levelRequired": 0,
+  "type": "Crystal",
+  "category": "Crystals",
+  "update": "",
+  "iconEffectId": null,
+  "preferredItemCenter": "Mass",
+  "drainImbueWhenIdle": true,
+  "forceImbueUseButton": "None",
+  "prefabAddress": "Bas.Item.Crystal.GravityT1",
+  "iconAddress": "Bas.Item.Crystal.GravityT1.Icon[Crystal_GravityT1]",
+  "closeUpIconAddress": "",
+  "pooledCount": 0,
+  "androidPooledCount": 0,
+  "allowedStorage": "Inventory, Container, SandboxAllItems",
+  "despawnOnStoredInInventory": false,
+  "isStackable": false,
+  "consumableId": null,
+  "inventoryAudioContainerAddress": "Bas.AudioGroup.Inventory.Store.Crystal",
+  "inventoryAudioVolume_dB": 0,
+  "slot": "SkillTreeReceptacle",
+  "snapAudioContainerAddress": "Bas.AudioGroup.Snap.Crystal",
+  "snapAudioVolume_dB": 0,
+  "overrideMassAndDrag": true,
+  "mass": 0.4,
+  "drag": 1,
+  "angularDrag": 1,
+  "density": 700,
+  "focusRegenMultiplier": 1,
+  "spellChargeSpeedPlayerMultiplier": 1,
+  "spellChargeSpeedNPCMultiplier": 1,
+  "collisionMaxOverride": 0,
+  "collisionEnterOnly": true,
+  "collisionNoMinVelocityCheck": false,
+  "forceLayer": "None",
+  "diffForceLayerWhenHeld": false,
+  "forceLayerHeld": "None",
+  "waterHandSpringMultiplierCurve": {
+    "$type": "UnityEngine.AnimationCurve, UnityEngine.CoreModule",
+    "keys": [
+      {
+        "$type": "UnityEngine.Keyframe, UnityEngine.CoreModule",
+        "time": 0,
+        "value": 0.3,
+        "inTangent": 0,
+        "outTangent": 0,
+        "inWeight": 0,
+        "outWeight": 0,
+        "weightedMode": "None",
+        "tangentMode": 0
+      },
+      {
+        "$type": "UnityEngine.Keyframe, UnityEngine.CoreModule",
+        "time": 1,
+        "value": 0.15,
+        "inTangent": 0,
+        "outTangent": 0,
+        "inWeight": 0,
+        "outWeight": 0,
+        "weightedMode": "None",
+        "tangentMode": 0
+      }
+    ],
+    "length": 2,
+    "preWrapMode": "ClampForever",
+    "postWrapMode": "ClampForever"
+  },
+  "waterDragMultiplierCurve": {
+    "$type": "UnityEngine.AnimationCurve, UnityEngine.CoreModule",
+    "keys": [
+      {
+        "$type": "UnityEngine.Keyframe, UnityEngine.CoreModule",
+        "time": 0,
+        "value": 1,
+        "inTangent": 0,
+        "outTangent": 0,
+        "inWeight": 0,
+        "outWeight": 0,
+        "weightedMode": "None",
+        "tangentMode": 0
+      },
+      {
+        "$type": "UnityEngine.Keyframe, UnityEngine.CoreModule",
+        "time": 1,
+        "value": 10,
+        "inTangent": 0,
+        "outTangent": 0,
+        "inWeight": 0,
+        "outWeight": 0,
+        "weightedMode": "None",
+        "tangentMode": 0
+      }
+    ],
+    "length": 2,
+    "preWrapMode": "ClampForever",
+    "postWrapMode": "ClampForever"
+  },
+  "waterSampleMinRadius": 0.2,
+  "throwMultiplier": 1,
+  "runSpeedMultiplier": 1,
+  "flyRotationSpeed": 2,
+  "flyThrowAngle": 0,
+  "allowFlyBackwards": false,
+  "telekinesisSafeDistance": 1,
+  "telekinesisThrowRatio": 1,
+  "telekinesisAutoGrabAnyHandle": false,
+  "grippable": true,
+  "grabAndGripClimb": false,
+  "playerGrabAndGripChangeLayer": true,
+  "customSnaps": [],
+  "drainImbueOnSnap": true,
+  "imbueEnergyOverTimeOnSnap": {
+    "$type": "UnityEngine.AnimationCurve, UnityEngine.CoreModule",
+    "keys": [
+      {
+        "$type": "UnityEngine.Keyframe, UnityEngine.CoreModule",
+        "time": 0,
+        "value": 1,
+        "inTangent": 0,
+        "outTangent": 0,
+        "inWeight": 0,
+        "outWeight": 0,
+        "weightedMode": "None",
+        "tangentMode": 0
+      },
+      {
+        "$type": "UnityEngine.Keyframe, UnityEngine.CoreModule",
+        "time": 3,
+        "value": 0,
+        "inTangent": 0,
+        "outTangent": 0,
+        "inWeight": 0,
+        "outWeight": 0,
+        "weightedMode": "None",
+        "tangentMode": 0
+      }
+    ],
+    "length": 2,
+    "preWrapMode": "ClampForever",
+    "postWrapMode": "ClampForever"
+  },
+  "colliderGroups": [
+    {
+      "$type": "ThunderRoad.ItemData+ColliderGroup, ThunderRoad",
+      "transformName": "Mesh",
+      "colliderGroupId": "PropDefault"
+    }
+  ],
+  "damagers": [
+    {
+      "$type": "ThunderRoad.ItemData+Damager, ThunderRoad",
+      "transformName": "Blunt",
+      "damagerID": "PropBlunt"
+    }
+  ],
+  "Interactables": [
+    {
+      "$type": "ThunderRoad.ItemData+Interactable, ThunderRoad",
+      "transformName": "Handle",
+      "interactableId": "ObjectHandleCrystal"
+    }
+  ],
+  "effectHinges": [],
+  "whooshs": [
+    {
+      "$type": "ThunderRoad.ItemData+Whoosh, ThunderRoad",
+      "transformName": "Whoosh",
+      "effectId": "WhooshPropLight",
+      "trigger": "Always",
+      "stopOnSnap": true,
+      "minVelocity": 5,
+      "maxVelocity": 12,
+      "dampening": 0.1
+    }
+  ],
+  "modules": [
+    {
+      "$type": "ThunderRoad.ItemModuleCrystal, ThunderRoad",
+      "treeName": "SuperGlue",
+      "overrideCrystalColors": true,
+      "baseColor": {
+        "r": 0,
+        "g": 0.251,
+        "b": 0.882,
+        "a": 1
+      },
+      "internalColor": {
+        "r": 0,
+        "g": 0.251,
+        "b": 0.882,
+        "a": 1
+      },
+      "animatedColor": {
+        "r": 0,
+        "g": 0.251,
+        "b": 0.882,
+        "a": 1
+      },
+      "emissionColor": {
+        "r": 0,
+        "g": 0.75,
+        "b": 2,
+        "a": 1
+      },
+      "linkVfxColor": {
+        "r": 0,
+        "g": 0.75,
+        "b": 2,
+        "a": 1
+      },
+      "mergeVfxColor": {
+        "r": 0,
+        "g": 0.75,
+        "b": 2,
+        "a": 1
+      },
+      "higherTierCrystalId": "",
+      "shardId": "Crystal_Small_01_Shard",
+      "mergeBeginEffectId": "CrystalMergeBegin",
+      "sparkleEffectId": "CrystalSparkle",
+      "hoverEffectId": "CrystalCoreHover",
+      "mergeEffectId": "CrystalMerge",
+      "mergeCrystalEffectAndroidId": "CrystalMergeGlow",
+      "mergeStartEffectId": "CrystalMergeStart",
+      "mergeCompleteEffectId": "CrystalMergeNewTier",
+      "endMergeTime": 1,
+      "activateEffectId": "CrystalActivate",
+      "allowMerge": false
+    }
+  ],
+  "entityModules": []
+}
