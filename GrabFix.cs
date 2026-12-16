@@ -43,6 +43,8 @@ namespace GrabFix
     {
         private readonly float[] farTime = new float[2];
         private readonly float[] openTime = new float[2];
+        private readonly Component[] lastHandle = new Component[2];
+        private readonly bool[] gripSeen = new bool[2];
         private Type playerType;
         private Type controlType;
         private bool failedOnce;
@@ -74,7 +76,16 @@ namespace GrabFix
             {
                 farTime[slot] = 0f;
                 openTime[slot] = 0f;
+                lastHandle[slot] = null;
+                gripSeen[slot] = false;
                 return;
+            }
+            // A new hold starts fresh, so items placed in the hand by a spell or the book are left alone
+            if (handle != lastHandle[slot])
+            {
+                lastHandle[slot] = handle;
+                gripSeen[slot] = false;
+                openTime[slot] = 0f;
             }
 
             // Telekinesis holds from a distance on purpose
@@ -87,7 +98,10 @@ namespace GrabFix
             float dist = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
 
             farTime[slot] = dist > GrabFixScript.maxDistance ? farTime[slot] + Time.deltaTime : 0f;
-            openTime[slot] = GrabFixScript.gripCheck && !GripPressed(hand) ? openTime[slot] + Time.deltaTime : 0f;
+            bool pressed = GripPressed(hand);
+            if (pressed) gripSeen[slot] = true;
+            // Only counts as stuck if you gripped this object and then opened your hand
+            openTime[slot] = GrabFixScript.gripCheck && gripSeen[slot] && !pressed ? openTime[slot] + Time.deltaTime : 0f;
 
             string why = null;
             if (farTime[slot] > 0.2f) why = "too far (" + dist.ToString("0.00") + " m)";
