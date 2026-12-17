@@ -15,8 +15,8 @@ namespace SuperGlueNomad
         public static ModOptionInt[] burstValues = { new ModOptionInt("Off", 0), new ModOptionInt("9", 9), new ModOptionInt("18 (Default)", 18), new ModOptionInt("30", 30) };
         public static ModOptionFloat[] lifetimeValues = { new ModOptionFloat("Permanent", 0f), new ModOptionFloat("1 minute", 60f), new ModOptionFloat("5 minutes", 300f), new ModOptionFloat("10 minutes", 600f), new ModOptionFloat("15 minutes", 900f), new ModOptionFloat("30 minutes", 1800f), new ModOptionFloat("1 hour", 3600f), new ModOptionFloat("2 hours", 7200f) };
         public static ModOptionBool[] onOffValues = { new ModOptionBool("Off", false), new ModOptionBool("On", true) };
-        public static ModOptionFloat[] hapticValues = { new ModOptionFloat("Off", 0f), new ModOptionFloat("Light", 0.4f), new ModOptionFloat("Normal", 0.8f), new ModOptionFloat("Strong", 1f) };
         public static ModOptionFloat[] heightValues = { new ModOptionFloat("At hand", 0.02f), new ModOptionFloat("Close", 0.035f), new ModOptionFloat("Default", 0.05f), new ModOptionFloat("Further", 0.07f), new ModOptionFloat("Far", 0.09f), new ModOptionFloat("Farthest", 0.12f) };
+        public static ModOptionFloat[] gapValues = { new ModOptionFloat("Tight", 0.032f), new ModOptionFloat("Close", 0.04f), new ModOptionFloat("Default", 0.05f), new ModOptionFloat("Wide", 0.06f), new ModOptionFloat("Wider", 0.075f) };
         public static ModOptionBool[] flipValues = { new ModOptionBool("Normal", false), new ModOptionBool("Flipped", true) };
 
         [ModOption("Wrist Orbs", "How many orbs circle your wrist.", "orbValues", defaultValueIndex = 3)]
@@ -35,8 +35,10 @@ namespace SuperGlueNomad
         public static bool noDespawn = true;
         [ModOption("Glue Live NPCs", "Knocks a standing NPC off balance when you glue it, so the glue can hold.", "onOffValues", defaultValueIndex = 1)]
         public static bool liveNpc = true;
-        [ModOption("Haptics", "Vibration in your spell hand when glue lands.", "hapticValues", defaultValueIndex = 2)]
-        public static float haptics = 0.8f;
+        [ModOption("Ring Gap", "Space between the orb ring and your wrist.", "gapValues", defaultValueIndex = 2)]
+        public static float gap = 0.05f;
+        [ModOption("Ignore Menus", "Does not change glue mode while a menu or book is open near you.", "onOffValues", defaultValueIndex = 1)]
+        public static bool menuGuard = true;
         [ModOption("Orb Height", "How far up the wrist the orbs sit.", "heightValues", defaultValueIndex = 2)]
         public static float height = 0.05f;
     }
@@ -52,7 +54,8 @@ namespace SuperGlueNomad
         public static float Lifetime { get { try { return GlueSettings.lifetime; } catch { return 0f; } } }
         public static bool NoDespawn { get { try { return GlueSettings.noDespawn; } catch { return true; } } }
         public static bool LiveNpc { get { try { return GlueSettings.liveNpc; } catch { return true; } } }
-        public static float Haptics { get { try { return GlueSettings.haptics; } catch { return 0.8f; } } }
+        public static float RingGap { get { try { return GlueSettings.gap; } catch { return 0.05f; } } }
+        public static bool MenuGuard { get { try { return GlueSettings.menuGuard; } catch { return true; } } }
         public static float RingHeight { get { try { return GlueSettings.height; } catch { return 0.05f; } } }
     }
 
@@ -226,6 +229,13 @@ namespace SuperGlueNomad
             Component handleComponent = handle as Component;
             bool empty = handleComponent == null;
 
+            // Telekinesis uses the trigger too, so never glue or change mode while it is in use
+            if (Telekinesis(hand))
+            {
+                state.wasPressed = pressed;
+                return;
+            }
+
             if (pressed && !state.wasPressed)
             {
                 state.startedEmpty = empty;
@@ -233,8 +243,8 @@ namespace SuperGlueNomad
             }
 
             // Quick tap with an empty hand changes the mode
-            if (!pressed && state.wasPressed && state.startedEmpty && empty && Time.time - state.pressedAt < 0.3f)
-                { mode = (mode + 1) % 3; Haptic(hand, Cfg.Haptics * 0.5f); }
+            if (!pressed && state.wasPressed && state.startedEmpty && empty && Time.time - state.pressedAt < 0.3f && !MenuOpen(hand))
+                mode = (mode + 1) % 3;
 
             state.wasPressed = pressed;
             if (!pressed || empty) return;
@@ -262,6 +272,7 @@ namespace SuperGlueNomad
         public void Glue(Rigidbody body, Rigidbody other, Vector3 point)
         {
             if (mode == Unglue || body == null || body == other) return;
+            if (IsTk(body) || (other != null && IsTk(other))) return;
             if (other != null && playerType != null && other.GetComponentInParent(playerType) != null) return;
 
             foreach (Bond bond in bonds)
@@ -306,7 +317,6 @@ namespace SuperGlueNomad
                 if (partnerIsBody) Unstand(body);
                 if (other != null && InCreature(body)) Unstand(other);
             }
-            Haptic(glueHand, Cfg.Haptics);
         }
 
         private static void Attach(Bond bond)
@@ -372,6 +382,8 @@ namespace SuperGlueNomad
                     continue;
                 }
                 Forget(bond);
+                DespawnBroken(bond.a);
+                DespawnBroken(bond.b);
                 if (bond.joint != null) Object.Destroy(bond.joint);
                 bonds.RemoveAt(i);
             }
@@ -521,6 +533,62 @@ namespace SuperGlueNomad
             }
         }
 
+        private bool Telekinesis(Component hand)
+        {
+            object tk = Read(Read(hand, "caster"), "telekinesis");
+            return tk != null && Read(tk, "catchedHandle") != null;
+        }
+
+        private bool IsTk(Rigidbody body)
+        {
+            if (itemType == null) itemType = FindType("ThunderRoad.Item");
+            Component item = itemType == null ? null : body.gameObject.GetComponent(itemType);
+            object flag = item == null ? null : Read(item, "isTelekinesisGrabbed");
+            return flag is bool && (bool)flag;
+        }
+
+        // A menu or book near you shows up as an active world-space canvas
+        private bool menuOpen;
+        private float nextMenuCheck;
+        private Type canvasType;
+
+        private bool MenuOpen(Component hand)
+        {
+            if (!Cfg.MenuGuard) return false;
+            if (Time.time < nextMenuCheck) return menuOpen;
+            nextMenuCheck = Time.time + 0.3f;
+            menuOpen = false;
+            if (canvasType == null) canvasType = FindType("UnityEngine.Canvas");
+            if (canvasType == null) return false;
+            Vector3 h = hand.transform.position;
+            foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsOfType(canvasType))
+            {
+                Component canvas = o as Component;
+                if (canvas == null) continue;
+                object active = Read(canvas, "isActiveAndEnabled");
+                object mode = Read(canvas, "renderMode");
+                if (!(active is bool) || !(bool)active || mode == null || mode.ToString() != "WorldSpace") continue;
+                Vector3 p = canvas.transform.position;
+                float dx = p.x - h.x, dy = p.y - h.y, dz = p.z - h.z;
+                if (dx * dx + dy * dy + dz * dz < 6.25f) { menuOpen = true; break; }
+            }
+            return menuOpen;
+        }
+
+        private void DespawnBroken(Rigidbody body)
+        {
+            try
+            {
+                if (body == null || !IsBroken(body)) return;
+                if (itemType == null) itemType = FindType("ThunderRoad.Item");
+                Component item = itemType == null ? null : body.gameObject.GetComponent(itemType);
+                if (item == null) return;
+                MethodInfo despawn = item.GetType().GetMethod("Despawn", Type.EmptyTypes);
+                if (despawn != null) despawn.Invoke(item, null);
+            }
+            catch { }
+        }
+
         private bool InCreature(Rigidbody body)
         {
             if (creatureType == null) creatureType = FindType("ThunderRoad.Creature");
@@ -556,19 +624,6 @@ namespace SuperGlueNomad
                 if (bond.joint != null) Object.Destroy(bond.joint);
                 bonds.RemoveAt(i);
             }
-        }
-
-        private void Haptic(Component hand, float amount)
-        {
-            if (hand == null || amount <= 0f) return;
-            try
-            {
-                MethodInfo tick = hand.GetType().GetMethod("HapticTick");
-                if (tick == null) return;
-                try { tick.Invoke(hand, new object[] { amount, Type.Missing }); }
-                catch { tick.Invoke(hand, new object[] { amount, false }); }
-            }
-            catch { }
         }
 
         // Knock a standing NPC off balance so its limbs follow the glue
@@ -678,6 +733,9 @@ namespace SuperGlueNomad
                 if (itemType == null) return;
                 Component item = body.gameObject.GetComponent(itemType);
                 if (item == null) return;
+                // Breakables clean themselves up when they break, and protecting them left an invisible copy behind
+                if (breakableType == null) breakableType = FindType("ThunderRoad.Breakable");
+                if (on && breakableType != null && body.gameObject.GetComponent(breakableType) != null) return;
                 if (guardType != itemType)
                 {
                     guardType = itemType;
@@ -822,7 +880,7 @@ namespace SuperGlueNomad
                 ParticleSystem.ShapeModule shape = state.ps.shape;
                 shape.enabled = true;
                 shape.shapeType = ParticleSystemShapeType.Circle;
-                shape.radius = 0.032f;
+                shape.radius = Cfg.RingGap;
                 shape.radiusThickness = 0f; // orbs spawn on the rim, so it reads as a ring
                 shape.arc = 360f;
                 // Noise pulls the orbs into loose clumps instead of an even ring
@@ -845,6 +903,8 @@ namespace SuperGlueNomad
             t.position = center;
             t.rotation = Quaternion.LookRotation(axis);
 
+            ParticleSystem.ShapeModule ringShape = state.ps.shape;
+            ringShape.radius = Cfg.RingGap;
             ParticleSystem.MainModule main = state.ps.main;
             main.startColor = new ParticleSystem.MinMaxGradient(ColorFor(mode));
             main.startLifetime = new ParticleSystem.MinMaxCurve(0.5f, 1f);
