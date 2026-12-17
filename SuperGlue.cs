@@ -816,16 +816,19 @@ namespace SuperGlueNomad
             {
                 state.ps = MakeSystem("SuperGlueRingFX", true);
                 state.psObj = state.ps.gameObject;
+                // Local space keeps every orb locked to the wrist while it moves
+                ParticleSystem.MainModule space = state.ps.main;
+                space.simulationSpace = ParticleSystemSimulationSpace.Local;
                 ParticleSystem.ShapeModule shape = state.ps.shape;
                 shape.enabled = true;
                 shape.shapeType = ParticleSystemShapeType.Circle;
                 shape.radius = 0.032f;
-                shape.radiusThickness = 0.5f;
+                shape.radiusThickness = 0f; // orbs spawn on the rim, so it reads as a ring
                 shape.arc = 360f;
                 // Noise pulls the orbs into loose clumps instead of an even ring
                 ParticleSystem.NoiseModule noise = state.ps.noise;
                 noise.enabled = true;
-                noise.strength = new ParticleSystem.MinMaxCurve(0.012f);
+                noise.strength = new ParticleSystem.MinMaxCurve(0.004f);
                 noise.frequency = 1.5f;
                 ParticleSystem.VelocityOverLifetimeModule vel = state.ps.velocityOverLifetime;
                 vel.enabled = true;
@@ -833,7 +836,7 @@ namespace SuperGlueNomad
                 // Every velocity curve must use the same mode; z spreads the beads into a band along the wrist
                 vel.x = new ParticleSystem.MinMaxCurve(0f, 0f);
                 vel.y = new ParticleSystem.MinMaxCurve(0f, 0f);
-                vel.z = new ParticleSystem.MinMaxCurve(-0.03f, 0.03f);
+                vel.z = new ParticleSystem.MinMaxCurve(-0.012f, 0.012f);
                 vel.orbitalX = new ParticleSystem.MinMaxCurve(0f, 0f);
                 vel.orbitalY = new ParticleSystem.MinMaxCurve(0f, 0f);
             }
