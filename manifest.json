@@ -1,7 +1,7 @@
 {
-  "Name": "Super Glue Nomad",
-  "Description": "Glue items to anything with physics. Blue: stiff. Green: ball joint. Red: unglue.",
-  "Author": "Nova",
+  "Name": "Grab Fix",
+  "Description": "Hotfix for hands stuck holding something after throws and ladders.",
+  "Author": "Personal",
   "ModVersion": "1.0",
   "GameVersion": "1.0.0.0",
   "Thumbnail": ""
